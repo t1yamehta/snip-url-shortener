@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Snip: short links with click stats</title>
+<style>
+  :root { --bg:#eef2fb; --card:#fff; --ink:#17224d; --line:#c9d2ee; --accent:#3346d3; color-scheme:light }
+  @media (prefers-color-scheme:dark) { :root { --bg:#10162f; --card:#19213f; --ink:#e8ecff; --line:#333f6b; --accent:#8e9cff; color-scheme:dark } }
+  body { margin:0 auto; max-width:720px; padding:32px 16px; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,sans-serif }
+  h1 { font-size:2.2rem; margin:0 0 16px }
+  form { display:flex; flex-wrap:wrap; gap:8px }
+  input, button { font:inherit; padding:10px 12px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--ink) }
+  #url { flex:1 1 260px }
+  button { cursor:pointer; border-color:var(--accent) }
+  li { list-style:none; background:var(--card); border-bottom:1px solid var(--line); padding:12px }
+  ul { padding:0 }
+  a { color:var(--accent); font-weight:600 }
+  small { display:block; overflow-wrap:anywhere }
+  .bar { display:grid; grid-template-columns:110px 1fr 40px; gap:8px; align-items:center; font-size:14px }
+  .bar i { height:10px; background:var(--accent); border-radius:2px }
+</style>
+<h1>Snip</h1>
+<form id="form">
+  <input id="url" type="url" placeholder="https://example.com/a/very/long/link" aria-label="Long URL" required>
+  <input id="alias" placeholder="Alias (optional)" aria-label="Alias">
+  <button>Shorten link</button>
+</form>
+<p id="msg" role="status"></p>
+<ul id="list"></ul>
+<script>
+  const $ = (id) => document.getElementById(id);
+  // textContent only, so user data is never parsed as HTML
+  const el = (tag, text = '', cls = '') => Object.assign(document.createElement(tag), { textContent: text, className: cls });
+
+  function chart(title, rows) {
+    const box = el('div');
+    box.append(el('h4', title));
+    const max = Math.max(...rows.map((r) => r.count));
+    for (const r of rows) {
+      const bar = el('div', '', 'bar'), fill = el('i');
+      fill.style.width = (r.count / max) * 100 + '%';
+      bar.append(el('span', r.label), fill, el('span', r.count));
+      box.append(bar);
+    }
+    return box;
+  }
+
+  async function load() {
+    const links = await (await fetch('/api/links')).json();
+    $('list').replaceChildren(...links.map((l) => {
+      const li = el('li'), a = el('a', location.host + '/' + l.code), btn = el('button', `Show stats (${l.clicks})`), panel = el('div');
+      a.href = '/' + l.code;
+      a.target = '_blank';
+      btn.onclick = async () => {
+        const s = await (await fetch('/api/links/' + l.code)).json();
+        panel.replaceChildren(...(s.days.length
+          ? [chart('Clicks by day (UTC)', s.days.slice(-14)), chart('Referrers', s.referrers), chart('Devices', s.devices)]
+          : [el('p', 'No clicks yet. Open the short link, then check again.')]));
+      };
+      li.append(a, el('small', l.url), btn, panel);
+      return li;
+    }));
+  }
+
+  $('form').onsubmit = async (e) => {
+    e.preventDefault();
+    const res = await fetch('/api/links', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: $('url').value, alias: $('alias').value })
+    });
+    const data = await res.json();
+    $('msg').textContent = res.ok ? 'Link created' : data.error;
+    if (res.ok) { e.target.reset(); load(); }
+  };
+  addEventListener('focus', load);
+  load();
+</script>
+</html>
